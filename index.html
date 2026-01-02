@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>易經64卦占卜 - 雙重確認版</title>
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --accent-color: #8e44ad;
+            --gold: #d4af37;
+            --bg-color: #fdfaf6;
+            --error: #c0392b;
+            --success: #27ae60;
+        }
+
+        body {
+            font-family: "PingFang TC", "Microsoft JhengHei", sans-serif;
+            background-color: var(--bg-color);
+            background-image: radial-gradient(#e5e5f7 0.5px, transparent 0.5px);
+            background-size: 20px 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .status-msg {
+            height: 30px;
+            margin-bottom: 10px;
+            font-weight: bold;
+            color: var(--primary-color);
+            transition: 0.3s;
+        }
+
+        #card-container {
+            perspective: 1000px;
+            width: 320px;
+            height: 500px;
+        }
+
+        .card {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            transform-style: preserve-3d;
+            transition: transform 1s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 15px 35px rgba(0,0,0,0.2);
+            border-radius: 15px;
+        }
+
+        .card.is-flipped { transform: rotateY(180deg); }
+        .card.error-state { border: 4px solid var(--error); }
+
+        .card-face {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: 15px;
+            background: white;
+            box-sizing: border-box;
+        }
+
+        .card-back {
+            background: #1a1a1a;
+            color: var(--gold);
+            text-align: center;
+            border: 4px double var(--gold);
+        }
+
+        .card-front {
+            transform: rotateY(180deg);
+            padding: 30px;
+            text-align: center;
+            background: #fffcf5;
+        }
+
+        /* 卦象圖形 */
+        .hexagram-visual {
+            display: flex;
+            flex-direction: column-reverse;
+            gap: 10px;
+            margin: 25px 0;
+        }
+
+        .line { width: 140px; height: 12px; background-color: #333; }
+        .line.yin {
+            background: none;
+            display: flex;
+            justify-content: space-between;
+        }
+        .line.yin::before, .line.yin::after {
+            content: ""; width: 60px; height: 12px; background-color: #333;
+        }
+
+        .gua-name { font-size: 32px; font-weight: bold; color: #c0392b; margin: 10px 0; }
+        .gua-desc { font-size: 15px; color: #444; line-height: 1.8; border-top: 1px dashed #ccc; padding-top: 15px; }
+
+        .controls { margin-top: 30px; display: flex; gap: 10px; }
+
+        button {
+            padding: 12px 30px;
+            background-color: #2c3e50;
+            color: var(--gold);
+            border: 2px solid var(--gold);
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        button#confirm-btn { background-color: var(--gold); color: #000; display: none; }
+
+        .shaking { animation: shake 0.1s infinite; }
+        @keyframes shake {
+            0% { transform: translate(1px, 1px); }
+            50% { transform: translate(-1px, -1px); }
+            100% { transform: translate(1px, -1px); }
+        }
+    </style>
+</head>
+<body>
+
+    <h1>易經六十四卦占卜</h1>
+    <div id="status" class="status-msg">請誠心默想問題後抽牌</div>
+
+    <div id="card-container">
+        <div class="card" id="card">
+            <div class="card-face card-back">
+                <div style="font-size: 80px; margin-bottom: 20px;">☯</div>
+                <div id="inner-status">待抽牌</div>
+            </div>
+            <div class="card-face card-front" id="result-display"></div>
+        </div>
+    </div>
+
+    <div class="controls">
+        <button id="draw-btn" onclick="startDraw()">探尋天機 (抽主卦)</button>
+        <button id="confirm-btn" onclick="checkFaith()">進行確認 (抽確認卦)</button>
+    </div>
+
+    <script>
+        const allGua = [
+            { n: "乾為天", l: [1,1,1,1,1,1], d: "大通順，象徵剛健、領導力與開創。" },
+            { n: "坤為地", l: [0,0,0,0,0,0], d: "象徵柔順、包容。宜守不宜進。" },
+            { n: "水雷屯", l: [1,0,0,0,1,0], d: "萬事起頭難，充滿生機但困難重重。" },
+            { n: "山水蒙", l: [0,1,0,0,0,1], d: "啟蒙時期。象徵不明，需要耐心學習。" },
+            { n: "水天需", l: [1,1,1,0,1,0], d: "等待時機。需積蓄力量，不宜輕舉妄動。" },
+            { n: "天水訟", l: [0,1,0,1,1,1], d: "爭執不睦。建議適可而止，退後一步。" },
+            { n: "地水師", l: [0,1,0,0,0,0], d: "勞師動眾。需要紀律與有德的統帥。" },
+            { n: "水地比", l: [0,0,0,0,1,0], d: "親近輔佐。象徵團結合作，誠信為本。" },
+            { n: "小畜", l: [1,1,0,1,1,1], d: "力量微薄。宜修身養性，積累力量。" },
+            { n: "天澤履", l: [1,1,1,0,1,1], d: "如履薄冰。需保持謙誠，方能化險為夷。" },
+            { n: "地天泰", l: [1,1,1,0,0,0], d: "三陽開泰。萬物通暢，吉慶之兆。" },
+            { n: "天地否", l: [0,0,0,1,1,1], d: "閉塞不通。君子受挫，應退守隱忍。" },
+            { n: "天火同人", l: [1,1,1,1,0,1], d: "志同道合。大公無私，適合與人合作。" },
+            { n: "火天大有", l: [1,0,1,1,1,1], d: "如日中天。財運亨通，應保持謙虛。" },
+            { n: "地山謙", l: [0,0,0,1,0,0], d: "謙謙君子。內有實力而外顯謙遜，吉。" },
+            { n: "雷地豫", l: [0,0,0,0,1,0], d: "歡樂預備。順應自然，利於建功立業。" },
+            { n: "澤雷隨", l: [1,0,0,1,1,0], d: "隨遇而安。順從趨勢，不宜主動改變。" },
+            { n: "山風蠱", l: [0,1,1,0,0,1], d: "整治敗壞。需勇氣革新，修理內部問題。" },
+            { n: "地澤臨", l: [1,1,0,0,0,0], d: "君臨天下。好運將至，前途光明。" },
+            { n: "風地觀", l: [0,0,0,0,1,1], d: "觀察省思。靜觀其變，不宜草率行動。" },
+            { n: "火雷噬嗑", l: [1,0,0,1,0,1], d: "咬碎障礙。排除阻礙，果斷行動方成。" },
+            { n: "山火賁", l: [1,0,1,0,0,1], d: "裝飾藝術。重視文明禮儀，勿流於表面。" },
+            { n: "山地剝", l: [0,0,0,0,0,1], d: "剝落倒塌。小人壯大，宜謹慎保守。" },
+            { n: "地雷復", l: [1,0,0,0,0,0], d: "一陽來復。生機再現，宜循序漸進。" },
+            { n: "天雷無妄", l: [1,0,0,1,1,1], d: "不妄動。順應天理則吉，守本分。 " },
+            { n: "山天大畜", l: [1,1,1,0,0,1], d: "大有積蓄。適合累積知識與財富。" },
+            { n: "山雷頤", l: [1,0,0,0,0,1], d: "頤養之道。注意修養，注意口舌。 " },
+            { n: "澤風大過", l: [0,1,1,1,1,0], d: "負擔過重。需採取非常手段來補救。" },
+            { n: "坎為水", l: [0,1,0,0,1,0], d: "重重險陷。需保持誠信，內心安定。" },
+            { n: "離為火", l: [1,0,1,1,0,1], d: "光明依附。需柔順中正方能持久。" },
+            { n: "澤山咸", l: [0,0,1,1,1,0], d: "感應交流。心靈相通，利於互動婚嫁。" },
+            { n: "雷風恆", l: [0,1,1,1,0,0], d: "恆久不變。持之以恆，核心信念不動搖。" },
+            { n: "天山遯", l: [0,0,1,1,1,1], d: "隱遁退避。保存實力，及時退隱。" },
+            { n: "雷天大壯", l: [1,1,1,1,0,0], d: "聲勢浩大。力量強大但要防衝動。" },
+            { n: "火地晉", l: [0,0,0,1,0,1], d: "加官晉爵。前程似錦，適合展露才華。" },
+            { n: "地火明夷", l: [1,0,1,0,0,0], d: "光明受損。韜光養晦，用晦而明。" },
+            { n: "風火家人", l: [1,0,1,1,0,1], d: "治家有道。內部安定是一切的基礎。" },
+            { n: "火澤睽", l: [1,1,0,1,0,1], d: "乖離異向。求同存異，小事可成。" },
+            { n: "水山蹇", l: [0,0,1,0,1,0], d: "寸步難行。宜回頭反省，尋找貴人。" },
+            { n: "雷水解", l: [0,1,0,1,0,0], d: "解除困境。雨過天晴，煩惱消散。" },
+            { n: "山澤損", l: [1,1,0,0,0,1], d: "損下益上。減少欲望，先苦後甜。" },
+            { n: "風雷益", l: [1,0,0,0,1,1], d: "增益擴張。利於創業或重大決定。" },
+            { n: "澤天夬", l: [1,1,1,1,1,0], d: "決裂果斷。處置小人，但不可用暴力。" },
+            { n: "天風姤", l: [0,1,1,1,1,1], d: "不期而遇。防範潛在危機或誘惑。" },
+            { n: "澤地萃", l: [0,0,0,1,1,0], d: "人才匯聚。利於會見人物，大規模聚會。" },
+            { n: "地風升", l: [0,1,1,0,0,0], d: "步步高升。積小成大，勇往直前。" },
+            { n: "澤水困", l: [0,1,0,1,1,0], d: "身處困境。精疲力竭，應冷靜待時。" },
+            { n: "水風井", l: [0,1,1,0,1,0], d: "源遠流長。修養心性，利於大眾共享。" },
+            { n: "澤火革", l: [1,0,1,1,1,0], d: "變革改新。舊物已廢，徹底改革吉。" },
+            { n: "火風鼎", l: [1,1,1,1,0,1], d: "革故鼎新。獲得重用，事業穩定期。" },
+            { n: "震為雷", l: [1,0,0,1,0,0], d: "震驚百里。內心不懼，終能化險。" },
+            { n: "艮為山", l: [0,0,1,0,0,1], d: "止而不行。動靜得宜，反思內心。" },
+            { n: "風山漸", l: [0,0,1,0,1,1], d: "循序漸進。持之以恆必有大成。" },
+            { n: "雷澤歸妹", l: [1,1,0,1,0,0], d: "關係不正。警示行動不合常理。" },
+            { n: "雷火豐", l: [1,0,1,1,0,0], d: "盛大豐盈。極輝煌期，應防日中則昃。" },
+            { n: "火山旅", l: [0,0,1,0,1,0], d: "客居異鄉。外出旅遊吉，處事宜謙虛。" },
+            { n: "巽為風", l: [0,1,1,0,1,1], d: "隨風順應。小事可成，溫和滲透。" },
+            { n: "兌為澤", l: [1,1,0,1,1,0], d: "喜悅交流。保持愉悅，利於溝通。" },
+            { n: "風水渙", l: [0,1,0,0,1,1], d: "渙散化解。苦難消散，重新凝聚。" },
+            { n: "水澤節", l: [1,1,0,0,1,0], d: "節制有度。要有節制，但勿過嚴苛。" },
+            { n: "風澤中孚", l: [1,1,0,0,1,1], d: "誠信立身。真誠待人，無往不利。" },
+            { n: "雷山小過", l: [0,0,1,1,0,0], d: "小有過越。宜小不宜大，處理瑣事。" },
+            { n: "水火既濟", l: [1,0,1,0,1,0], d: "大功告成。圓滿解決，居安思危。" },
+            { n: "火水未濟", l: [0,1,0,1,0,1], d: "尚未完成。充滿希望，需謹慎收尾。" }
+        ];
+
+        let mainGua = null;
+        let isProcessing = false;
+
+        function startDraw() {
+            if (isProcessing) return;
+            isProcessing = true;
+
+            const card = document.getElementById('card');
+            const status = document.getElementById('status');
+            const innerStatus = document.getElementById('inner-status');
+            
+            // 隨機選出主卦，但不揭曉
+            const mainIdx = Math.floor(Math.random() * 64);
+            mainGua = { data: allGua[mainIdx], num: mainIdx + 1 };
+
+            // UI 反饋
+            card.classList.remove('is-flipped', 'error-state');
+            card.classList.add('shaking');
+            status.innerText = "正在為您感應主卦...";
+            innerStatus.innerText = "已感應，等待確認...";
+
+            setTimeout(() => {
+                card.classList.remove('shaking');
+                status.innerText = "主卦已就位！請抽取『確認卦』決定是否開牌。";
+                status.style.color = "var(--accent-color)";
+                
+                document.getElementById('draw-btn').style.display = 'none';
+                document.getElementById('confirm-btn').style.display = 'block';
+                isProcessing = false;
+            }, 1000);
+        }
+
+        function checkFaith() {
+            if (isProcessing) return;
+            isProcessing = true;
+
+            const card = document.getElementById('card');
+            const status = document.getElementById('status');
+            
+            // 隨機選出確認卦 (1-64)
+            const confirmNum = Math.floor(Math.random() * 64) + 1;
+            const isOdd = confirmNum % 2 !== 0;
+
+            status.innerText = `確認卦為：第 ${confirmNum} 卦 (${isOdd ? '單數' : '雙數'})`;
+            
+            setTimeout(() => {
+                if (isOdd) {
+                    // 成功：單數
+                    status.innerText += " -> 契合成功！正在顯化卦象...";
+                    status.style.color = "var(--success)";
+                    renderGua(mainGua.data, mainGua.num);
+                    card.classList.add('is-flipped');
+                    
+                    // 重置按鈕
+                    setTimeout(() => {
+                        document.getElementById('confirm-btn').innerText = "重新占卜";
+                        document.getElementById('confirm-btn').onclick = () => location.reload();
+                    }, 1000);
+                } else {
+                    // 失敗：雙數
+                    status.innerText += " -> 緣分未至，此卦不顯。請重新開始。";
+                    status.style.color = "var(--error)";
+                    card.classList.add('error-state');
+                    
+                    setTimeout(() => {
+                        alert("確認卦為雙數，占卜失敗，將自動重新開始。");
+                        location.reload();
+                    }, 1500);
+                }
+                isProcessing = false;
+            }, 800);
+        }
+
+        function renderGua(gua, num) {
+            const display = document.getElementById('result-display');
+            let linesHtml = '<div class="hexagram-visual">';
+            gua.l.forEach(line => {
+                linesHtml += line === 1 ? '<div class="line"></div>' : '<div class="line yin"></div>';
+            });
+            linesHtml += '</div>';
+
+            display.innerHTML = `
+                <div style="font-size:14px; color:#999">第 ${num} 卦</div>
+                <div class="gua-name">${gua.n}</div>
+                ${linesHtml}
+                <div class="gua-desc">${gua.d}</div>
+            `;
+        }
+    </script>
+</body>
+</html>
